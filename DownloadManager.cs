@@ -105,5 +105,64 @@ namespace WPFBrowser
             }
             return $"{len:0.##} {sizes[order]}";
         }
+
+        public bool DeleteDownload(DownloadItem download)
+        {
+            try
+            {
+                if (File.Exists(download.FilePath))
+                {
+                    File.Delete(download.FilePath);
+                }
+                downloads.Remove(download);
+                SaveDownloads();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error deleting download: {ex.Message}");
+                return false;
+            }
+        }
+
+        public bool ShowInFolder(string filePath)
+        {
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{filePath}\"");
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error showing file in folder: {ex.Message}");
+                return false;
+            }
+        }
+
+        public bool OpenFile(string filePath)
+        {
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = filePath,
+                        UseShellExecute = true
+                    });
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error opening file: {ex.Message}");
+                return false;
+            }
+        }
     }
 }

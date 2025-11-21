@@ -18,6 +18,7 @@ namespace WPFBrowser
         private readonly HistoryManager historyManager = new();
         private readonly SessionManager sessionManager = new();
         private readonly ThemeManager themeManager = new();
+        private readonly DownloadManager downloadManager = new();
         private string newTabPageHtml = "";
 
         public SimpleBrowser()
@@ -210,7 +211,16 @@ function openSearchSettings(){try{window.chrome.webview.postMessage({action:'ope
                                 if (e.DownloadOperation.State == CoreWebView2DownloadState.Completed)
                                 {
                                     statusText.Text = "Download completed!";
-                                    MessageBox.Show($"✅ Download completed!\n\n{e.DownloadOperation.ResultFilePath}",
+
+                                    // Add to download manager
+                                    string fileName = Path.GetFileName(e.DownloadOperation.ResultFilePath);
+                                    string filePath = e.DownloadOperation.ResultFilePath;
+                                    string url = e.DownloadOperation.Uri;
+                                    long fileSize = new FileInfo(filePath).Length;
+
+                                    downloadManager.AddDownload(fileName, filePath, url, fileSize);
+
+                                    MessageBox.Show($"✅ Download completed!\n\n{filePath}",
                                         "Download", MessageBoxButton.OK, MessageBoxImage.Information);
                                 }
                             });
@@ -485,6 +495,209 @@ function openSearchSettings(){try{window.chrome.webview.postMessage({action:'ope
                         Navigate(item.Url);
                         dialog.Close();
                     };
+
+                    listPanel.Children.Add(itemBorder);
+                }
+
+                scrollViewer.Content = listPanel;
+                mainPanel.Children.Add(scrollViewer);
+            }
+
+            dialog.Content = mainPanel;
+            dialog.ShowDialog();
+        }
+
+        private void Downloads_Click(object sender, RoutedEventArgs e)
+        {
+            var downloads = downloadManager.GetDownloads(100);
+
+            var dialog = new Window
+            {
+                Title = "📥 Downloads",
+                Width = 800,
+                Height = 550,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                Background = new SolidColorBrush(Color.FromRgb(245, 245, 245))
+            };
+
+            var mainPanel = new StackPanel { Margin = new Thickness(20) };
+
+            var headerPanel = new Grid { Margin = new Thickness(0, 0, 0, 20) };
+            headerPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            headerPanel.Children.Add(new TextBlock
+            {
+                Text = "📥 Your Downloads",
+                FontSize = 24,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(74, 144, 226)),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var clearDownloadsBtn = new Button
+            {
+                Content = "🗑️ Clear All",
+                Background = new SolidColorBrush(Color.FromRgb(231, 76, 60)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(15, 8, 15, 8),
+                Cursor = Cursors.Hand,
+                FontWeight = FontWeights.SemiBold
+            };
+            clearDownloadsBtn.Click += (s, args) =>
+            {
+                var result = MessageBox.Show("Clear all download history?", "Confirm", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (result == MessageBoxResult.Yes)
+                {
+                    downloadManager.ClearDownloads();
+                    dialog.Close();
+                    MessageBox.Show("✅ Download history cleared!", "Success");
+                }
+            };
+            Grid.SetColumn(clearDownloadsBtn, 1);
+            headerPanel.Children.Add(clearDownloadsBtn);
+
+            mainPanel.Children.Add(headerPanel);
+
+            if (downloads.Count == 0)
+            {
+                mainPanel.Children.Add(new TextBlock
+                {
+                    Text = "No downloads yet. Download some files to see them here!",
+                    FontSize = 14,
+                    Foreground = Brushes.Gray,
+                    TextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 50, 0, 0)
+                });
+            }
+            else
+            {
+                var scrollViewer = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 380 };
+                var listPanel = new StackPanel();
+
+                foreach (var download in downloads)
+                {
+                    var itemBorder = new Border
+                    {
+                        Background = Brushes.White,
+                        CornerRadius = new CornerRadius(10),
+                        Padding = new Thickness(15),
+                        Margin = new Thickness(0, 0, 0, 10)
+                    };
+
+                    var grid = new Grid();
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var contentPanel = new StackPanel();
+                    contentPanel.Children.Add(new TextBlock
+                    {
+                        Text = download.FileName,
+                        FontWeight = FontWeights.Bold,
+                        FontSize = 14
+                    });
+                    contentPanel.Children.Add(new TextBlock
+                    {
+                        Text = $"Size: {downloadManager.FormatFileSize(download.FileSize)} • {download.DownloadDate:MMM dd, yyyy - HH:mm}",
+                        Foreground = Brushes.Gray,
+                        FontSize = 11,
+                        Margin = new Thickness(0, 3, 0, 0)
+                    });
+                    contentPanel.Children.Add(new TextBlock
+                    {
+                        Text = download.FilePath,
+                        Foreground = Brushes.LightGray,
+                        FontSize = 10,
+                        Margin = new Thickness(0, 3, 0, 0),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+
+                    Grid.SetColumn(contentPanel, 0);
+
+                    var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal };
+
+                    var openBtn = new Button
+                    {
+                        Content = "📂 Open",
+                        Background = new SolidColorBrush(Color.FromRgb(46, 204, 113)),
+                        Foreground = Brushes.White,
+                        BorderThickness = new Thickness(0),
+                        Padding = new Thickness(10, 5, 10, 5),
+                        Cursor = Cursors.Hand,
+                        FontSize = 11,
+                        Margin = new Thickness(0, 0, 5, 0)
+                    };
+                    openBtn.Click += (s, args) =>
+                    {
+                        if (!downloadManager.OpenFile(download.FilePath))
+                        {
+                            MessageBox.Show("File not found or cannot be opened!", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        }
+                    };
+
+                    var showFolderBtn = new Button
+                    {
+                        Content = "📁 Show in Folder",
+                        Background = new SolidColorBrush(Color.FromRgb(52, 152, 219)),
+                        Foreground = Brushes.White,
+                        BorderThickness = new Thickness(0),
+                        Padding = new Thickness(10, 5, 10, 5),
+                        Cursor = Cursors.Hand,
+                        FontSize = 11,
+                        Margin = new Thickness(0, 0, 5, 0)
+                    };
+                    showFolderBtn.Click += (s, args) =>
+                    {
+                        if (!downloadManager.ShowInFolder(download.FilePath))
+                        {
+                            MessageBox.Show("File not found!", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                        }
+                    };
+
+                    var deleteBtn = new Button
+                    {
+                        Content = "🗑️ Delete",
+                        Background = new SolidColorBrush(Color.FromRgb(231, 76, 60)),
+                        Foreground = Brushes.White,
+                        BorderThickness = new Thickness(0),
+                        Padding = new Thickness(10, 5, 10, 5),
+                        Cursor = Cursors.Hand,
+                        FontSize = 11
+                    };
+                    deleteBtn.Click += (s, args) =>
+                    {
+                        var result = MessageBox.Show(
+                            $"Delete '{download.FileName}'?\n\nThis will remove the file from disk and download history.",
+                            "Confirm Delete",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Warning);
+
+                        if (result == MessageBoxResult.Yes)
+                        {
+                            if (downloadManager.DeleteDownload(download))
+                            {
+                                MessageBox.Show("Download deleted successfully!", "Success");
+                                dialog.Close();
+                                Downloads_Click(sender, e); // Refresh the dialog
+                            }
+                            else
+                            {
+                                MessageBox.Show("Failed to delete the download!", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                            }
+                        }
+                    };
+
+                    buttonPanel.Children.Add(openBtn);
+                    buttonPanel.Children.Add(showFolderBtn);
+                    buttonPanel.Children.Add(deleteBtn);
+
+                    Grid.SetColumn(buttonPanel, 1);
+
+                    grid.Children.Add(contentPanel);
+                    grid.Children.Add(buttonPanel);
+                    itemBorder.Child = grid;
 
                     listPanel.Children.Add(itemBorder);
                 }
